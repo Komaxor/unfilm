@@ -1,0 +1,7 @@
+Unfilm.app/
+Unfilm.dmg
+.build/
+.DS_Store
+*.mov
+*.MOV
+*.mp4
