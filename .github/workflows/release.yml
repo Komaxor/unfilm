@@ -1,0 +1,34 @@
+# Publishes the version named in build.sh.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the tests
+        run: bash tests/run.sh
+      - name: Build the app and the disk image
+        run: bash package.sh
+      - name: Open the app
+        run: bash tests/open.sh Unfilm.dmg
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' build.sh)"
+          cat > notes.md <<NOTES
+          Download **Unfilm.dmg**, open it and drag Unfilm to Applications. It needs macOS 13 or later and runs on Apple silicon and Intel Macs.
+
+          The app is not registered with Apple, so macOS blocks it the first time. [How to open it](https://github.com/$GITHUB_REPOSITORY#first-start)
+
+          Built by GitHub from this source code: [build log](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
+          NOTES
+          gh release create "v$version" Unfilm.dmg --target "$GITHUB_SHA" --title "Unfilm $version" --notes-file notes.md
