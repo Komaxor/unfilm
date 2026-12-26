@@ -248,7 +248,8 @@ struct Snap { var quad: Quad; var sides: Int; var score: Double; var found = [tr
 }
 
 /// Moves each side onto the strongest edge within `R` pixels. Bright inside and dark outside wins, which avoids the outer bezel edge.
-/// `ref`: edges whose surround differs from this bezel are ignored. `follow`: a hidden side moves along with the opposite one.
+/// `ref`: edges whose surround differs from this bezel are ignored, and on a mostly dark side the outermost line is enough for
+/// a small correction, even if it is short. `follow`: a hidden side moves along with the opposite one.
 func snap(_ g: Gray, _ q: Quad, R: Double, ref: Bezel? = nil, follow: Bool = false) -> Snap {
     var lines: [(Pt, Pt)] = [], moved = [(Double, Double)?](repeating: nil, count: 4)
     var sides = 0, score = 0.0, seen = 0
@@ -290,22 +291,28 @@ func snap(_ g: Gray, _ q: Quad, R: Double, ref: Bezel? = nil, follow: Bool = fal
             ts.append(t); ss.append((Double(m - K) + off) / 2); gs.append(min(w[m], 60))
         }
         if visible > N / 4 { seen += 1 }
-        var inl: [Int] = []
-        if ts.count >= 10 {
-            for u in stride(from: 0, to: ts.count / 2, by: 1) { for z in stride(from: ts.count - 1, to: ts.count / 2, by: -3) {
+        var inl: [Int] = [], outer: [Int] = []
+        if ts.count >= (ref == nil ? 10 : 5) {
+            for u in stride(from: 0, to: ts.count / 2, by: 1) { for z in stride(from: ts.count - 1, to: ts.count / 2, by: ts.count < 20 ? -1 : -3) {
                 let k = (ss[z] - ss[u]) / (ts[z] - ts[u]), c = ss[u] - k * ts[u]
                 let r = ts.indices.filter { abs(ss[$0] - c - k * ts[$0]) < 1 }
                 if r.count > inl.count { inl = r }
+                if ref != nil, r.count > outer.count, !ts.indices.contains(where: { ss[$0] - c - k * ts[$0] >= 1 }) { outer = r }
             } }
         }
-        if inl.count >= 10, Double(inl.count) > 0.4 * Double(visible), visible > N / 4 {
+        let clear = inl.count >= 10 && Double(inl.count) > 0.4 * Double(visible)
+        if !clear { inl = outer }
+        if visible > N / 4, clear || inl.count >= 5 {
             var sw = 0.0, st = 0.0, sy = 0.0, stt = 0.0, sty = 0.0, sg = 0.0
             for j in inl { let w = gs[j]; sw += w; st += w * ts[j]; sy += w * ss[j]; stt += w * ts[j] * ts[j]; sty += w * ts[j] * ss[j]; sg += gs[j] }
             // a short stretch fixes only the offset, not the angle
-            let k = visible < N * 2 / 5 ? 0 : (sw * sty - st * sy) / max(1e-9, sw * stt - st * st)
+            let short = clear ? visible < N * 2 / 5 : ts[inl.last!] - ts[inl.first!] < 0.4
+            let k = short ? 0 : (sw * sty - st * sy) / max(1e-9, sw * stt - st * st)
             let c = (sy - k * st) / sw
+            if !clear, max(abs(c), abs(c + k)) > 3 { lines.append((a, b)); continue }
             lines.append((a + nrm * c, b + nrm * (c + k)))
             moved[i] = (c, c + k)
+            if !clear { continue }
             sides += 1
             score += Double(inl.count) / Double(visible) * (0.3 + 0.7 * sg / Double(inl.count) / 60)
         } else { lines.append((a, b)) }
@@ -386,11 +393,10 @@ struct Bezel {
 func screenScore(_ g: Gray, _ q: Quad) -> Double {
     var side = [Double](repeating: 0, count: 4), known = [Bool](repeating: false, count: 4)
     var ring: [Double] = []
-    for i in 0..<4 {
-        let e = edgeEvidence(g, q, i)
-        guard e.count >= Bezel.N / 4 else { continue }
+    let all = (0..<4).map { edgeEvidence(g, q, $0) }, frame = frameLevel(all)
+    for (i, e) in all.enumerated() where e.count >= Bezel.N / 4 {
         known[i] = true
-        side[i] = e.reduce(0) { $0 + $1.score } / Double(e.count)
+        side[i] = e.reduce(0) { $0 + ($1.isOuterEdge(frame) ? 0 : $1.score) } / Double(e.count)
         ring += e.map(\.out)
     }
     let s = (0..<4).filter { known[$0] }.map { side[$0] }
@@ -402,10 +408,29 @@ func screenScore(_ g: Gray, _ q: Quad) -> Double {
     return mean * (0.3 + 0.7 * s.min()! / max(mean, 1e-9)) * (0.5 + 0.5 * even) * (s.count == 4 ? 1 : 0.8)
 }
 
-/// `out` is the brightness of the surround.
-func edgeEvidence(_ g: Gray, _ q: Quad, _ i: Int) -> [(score: Double, out: Double)] {
+/// One place on a side: brightness just inside and just outside, and how clearly they differ.
+struct Evidence {
+    var near: Double, out: Double
+    /// Dark inside and bright outside counts less.
+    var score: Double {
+        let d = near - out, x = abs(d) < 5 ? 0 : (abs(d) - 5) / (near + out + 12)
+        return min(1, 1.6 * x) * (d > 0 ? 1 : 0.35)
+    }
+    var isLit: Bool { near > out && score > 0.25 }
+    /// As dark as the frame inside and much brighter outside. Such a place lies on the outer edge of the frame.
+    func isOuterEdge(_ frame: Double) -> Bool { 2 * abs(near - frame) < out - frame }
+}
+
+/// Brightness of the frame. The second darkest side counts, because the wall is outside a side that lies on the outer edge.
+func frameLevel(_ sides: [[Evidence]]) -> Double {
+    let m = sides.filter { $0.count >= Bezel.N / 4 }.compactMap { median($0.map(\.out)) }.sorted()
+    return m.isEmpty ? 0 : m[(m.count - 1) / 2]
+}
+
+/// `N` places along side `i`, without those outside the picture.
+func edgeEvidence(_ g: Gray, _ q: Quad, _ i: Int) -> [Evidence] {
     let a = q.p[i], b = q.p[(i + 1) % 4], dir = (b - a) * (1 / max(1, dist(a, b))), n = Pt(x: dir.y, y: -dir.x)
-    var r: [(score: Double, out: Double)] = []
+    var r: [Evidence] = []
     for k in 0..<Bezel.N {
         let c = a + (b - a) * (0.03 + 0.94 * Double(k) / Double(Bezel.N - 1))
         guard g.contains(c, 1), g.contains(c + n * 4, 0) else { continue }
@@ -414,11 +439,62 @@ func edgeEvidence(_ g: Gray, _ q: Quad, _ i: Int) -> [(score: Double, out: Doubl
             for o in -1...1 { v += g.at(Float(c.x + n.x * s + dir.x * Double(o)), Float(c.y + n.y * s + dir.y * Double(o))) }
             return Double(v) / 3
         }
-        let near = (level(-2) + level(-3)) / 2, out = (level(3) + level(4)) / 2
-        let d = near - out, x = abs(d) < 5 ? 0 : (abs(d) - 5) / (near + out + 12)
-        r.append((min(1, 1.6 * x) * (d > 0 ? 1 : 0.35), out))
+        r.append(Evidence(near: (level(-2) + level(-3)) / 2, out: (level(3) + level(4)) / 2))
     }
     return r
+}
+
+/// Between a dark picture and a dark frame there is no edge to see, so a side can end up on the outer edge of the frame, or on
+/// no edge at all. Moves such sides to the line where the lit places of the screen end. Nil if no side moves.
+func shrinkToScreen(_ g: Gray, _ s: Snap) -> Quad? {
+    var q = s.quad, moved = false
+    let all = (0..<4).map { edgeEvidence(g, q, $0) }, frame = frameLevel(all), reach = 0.14 * q.area.squareRoot()
+    for (i, e) in all.enumerated() where e.count >= Bezel.N / 4 {
+        let outer = e.filter { $0.isOuterEdge(frame) }.count * 2 > e.count
+        guard outer || !s.found[i], let (s0, s1) = litBorder(g, q, i, frame, from: outer ? 5 : -14, to: outer ? reach : 14) else { continue }
+        let j = (i + 1) % 4, a = q.p[i], b = q.p[j], dir = (b - a) * (1 / max(1, dist(a, b))), n = Pt(x: dir.y, y: -dir.x)
+        let c = a - n * s0, d = b - n * s1
+        guard let p0 = Edges.meet(c, d, q.p[(i + 3) % 4], a), let p1 = Edges.meet(c, d, b, q.p[(i + 2) % 4]) else { continue }
+        q.p[i] = p0; q.p[j] = p1; moved = true
+    }
+    return moved && q.isConvex ? q : nil
+}
+
+/// How far inside of side `i` the picture ends, at both ends of the side.
+func litBorder(_ g: Gray, _ q: Quad, _ i: Int, _ frame: Double, from: Double, to: Double) -> (Double, Double)? {
+    let a = q.p[i], b = q.p[(i + 1) % 4], dir = (b - a) * (1 / max(1, dist(a, b))), n = Pt(x: dir.y, y: -dir.x)
+    let M = 2 * Bezel.N, steps = Int(2 * (to - from))
+    var ends: [(t: Double, s: Double)] = [], seen = 0   // the outermost lit place at each position
+    for k in 0..<M {
+        let t = (Double(k) + 0.5) / Double(M), c = a + (b - a) * t
+        guard g.contains(c, 1) else { continue }
+        seen += 1
+        let v = (0...(steps + 16)).map { j -> Double in
+            let p = c - n * (from + Double(j) / 2 - 4)
+            var v: Float = 0
+            for o in -1...1 { v += g.at(Float(p.x + dir.x * Double(o)), Float(p.y + dir.y * Double(o))) }
+            return Double(v) / 3
+        }
+        // lit inside, and as dark as the frame outside
+        guard let j = (8..<(steps + 9)).first(where: {
+            let e = Evidence(near: (v[$0 + 4] + v[$0 + 6]) / 2, out: (v[$0 - 6] + v[$0 - 8]) / 2)
+            return e.isLit && 2 * abs(e.out - frame) < e.near - frame
+        }) else { continue }
+        let steepest = (j...(j + 6)).max { v[$0 + 1] - v[$0 - 1] < v[$1 + 1] - v[$1 - 1] }!
+        ends.append((t, from + Double(steepest) / 2 - 4))
+    }
+    // The frame is dark, so hardly anything lit may lie beyond the line. Few lit places leave the angle open;
+    // the frame then counts as evenly wide.
+    var best: (votes: Double, s0: Double, s1: Double)?
+    for x in stride(from: from, through: to, by: 0.5) { for y in stride(from: max(from, x - 2 - 0.2 * abs(x)), through: min(to, x + 2 + 0.2 * abs(x)), by: 0.5) {
+        var votes = -0.1 * abs(y - x), on = 0, beyond = 0
+        for e in ends {
+            let d = e.s - x - (y - x) * e.t
+            if d < -1.5 { beyond += 1 } else if d < 1.5 { on += 1; votes += 1 - abs(d) / 1.5 }
+        }
+        if on * 32 >= seen, beyond * 50 <= seen, votes > (best?.votes ?? 0) { best = (votes, x, y) }
+    } }
+    return best.map { ($0.s0, $0.s1) }
 }
 
 /// Moves sides outward past title bars until the bezel is reached.
@@ -568,7 +644,7 @@ func bestScreen(_ g: Gray, _ cands: [Quad]) -> Found? {
         var s = snap(g, c, R: 14)
         if !s.isScreen { continue }
         s = snap(g, s.quad, R: 5)
-        if s.isScreen { rate(s.quad) }
+        if s.isScreen { rate(shrinkToScreen(g, s) ?? s.quad) }
     }
     for f in all.sorted(by: { $0.score > $1.score }).prefix(3) { rate(growToBezel(g, f.quad)) }
     return all.max { $0.score < $1.score }
@@ -703,7 +779,8 @@ final class ScreenTracker {
             var s = snap(g, c, R: 6, ref: bz, follow: true)
             s.score *= bz.agreement(g, s.quad)
             let fix = c.maxDistance(s.quad)
-            s.score *= pow(0.6, Double(4 - s.sides)) * (0.8 + 0.2 * exp(-fix * fix / 8))
+            let held = s.found.filter { $0 }.count   // includes sides with only a short line
+            s.score *= pow(0.6, Double(4 - held)) * pow(0.75, Double(held - s.sides)) * (0.8 + 0.2 * exp(-fix * fix / 8))
             if k == guesses.count - 1 { s.score *= 0.9 }
             if s.score > (best?.score ?? 0) { best = s }
         }

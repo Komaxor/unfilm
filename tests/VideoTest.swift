@@ -108,6 +108,14 @@ func record() throws {
         } catch {
             check(false, "no error (\(error.localizedDescription))")
         }
+        print("A dark window that touches one side")
+        let clip = (0..<24).map { _ in UnsafeMutablePointer<UInt8>.allocate(capacity: W * H * 4) }
+        for side in 0..<4 {
+            darkSide = side
+            for (t, p) in clip.enumerated() { film(t, p) }
+            let worst = worstCorner(clip, detect: detectScreen)
+            check(worst < 3, "\(sideNames[side]): corners never more than 3 px off (\(px(worst)))")
+        }
         finish()
     }
 }

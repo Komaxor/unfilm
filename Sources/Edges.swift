@@ -62,7 +62,7 @@ enum Edges {
     }
 
     @inline(__always) private static func at(_ k: Int) -> Double { 0.004 + 0.992 * Double(k) / 127 }
-    private struct Cand { var s: Float, w: Float, blur: Float }
+    private struct Cand { var s: Float, w: Float, blur: Float, lit: Bool }
 
     private static let M = 128, pad = 18, eps: Float = 0.0006
 
@@ -131,7 +131,7 @@ enum Edges {
                     while e > j - 10, (p[e] - full) * (P > F ? 1 : -1) < 0 { e -= 1 }
                     let blur = Float(j - e) + 0.5
                     w *= min(1, 5 / blur)
-                    if w > 0.04 { l.append(Cand(s: s, w: w, blur: blur)) }
+                    if w > 0.04 { l.append(Cand(s: s, w: w, blur: blur, lit: P > 3 * F + eps)) }
                 }
                 cands[k] = l.sorted { $0.w > $1.w }.prefix(4).map { $0 }
             }
@@ -140,7 +140,10 @@ enum Edges {
         // `tight` separates lines that are a few pixels apart.
         // `outermost` counts lit places beyond the line against it.
         let edge = cands.map { c in c.filter { $0.w > 0.1 }.max { $0.s < $1.s } }
-        func strongest(_ among: [Int], tight: Bool = false, outermost: Bool = false) -> (votes: Float, pick: [(Int, Cand)], curve: (Float, Float, Float))? {
+        typealias Border = (votes: Float, pick: [(Int, Cand)], curve: (Float, Float, Float))
+        func strongest(_ among: [Int], tight: Bool = false, outermost: Bool = false, lit: Bool = false) -> Border? {
+            let cands = lit ? cands.map { $0.filter(\.lit) } : cands
+            let edge = lit ? cands.map { c in c.max { $0.s < $1.s } } : edge
             func vote(_ s0: Float, _ s1: Float, _ tol: Float) -> Float {
                 var v: Float = 0
                 for k in among {
@@ -163,7 +166,7 @@ enum Edges {
                 let v = vote(rough.1 + d0, rough.2 + d1, outermost ? 1.5 : 3)
                 if v > best.0 { best = (v, rough.1 + d0, rough.2 + d1) }
             } }
-            guard best.0 > 0.1 * Float(vis.count) else { return nil }
+            guard best.0 > (lit ? 0.03 : 0.1) * Float(vis.count) else { return nil }
             var c0 = best.1, c1 = best.2 - best.1, c2: Float = 0
             var pick: [(Int, Cand)] = []
             for round in 0..<8 {
@@ -198,7 +201,17 @@ enum Edges {
                 return SIMD3(Float(p.x), Float(p.y), c.w)
             }
         }
-        guard let first = strongest(vis) else { return ([], [], 0) }
+        // A mostly dark side shows its border only where something lit reaches it. Lines in the picture, such as a window edge
+        // or a scroll bar, can be longer. Nothing lit lies beyond the border, so the outermost lit line is used unless it is
+        // further inside.
+        func litLine(_ long: Border?) -> Border? {
+            if let l = long, l.pick.filter({ $0.1.lit }).count * 2 >= vis.count { return nil }
+            guard let l = strongest(vis, outermost: true, lit: true) else { return nil }
+            func middle(_ b: Border) -> Float { b.curve.0 + b.curve.1 / 2 + b.curve.2 / 6 }
+            return long.map { middle($0) - middle(l) < 1 } ?? true ? l : nil
+        }
+        let long = strongest(vis)
+        guard let first = litLine(long) ?? long else { return ([], [], 0) }
         let blurs = first.pick.map { $0.1.blur * Float(u) }.sorted()
 
         // Unexplained places may show the real border, for example beside a line of text.

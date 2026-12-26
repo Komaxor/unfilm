@@ -16,6 +16,25 @@ if let f = found { let e = f.quad.scaled(sx, sy).maxDistance(trueCorners(0)); ch
 for i in 0..<(W * H * 4) { frame[i] = 90 }
 check(detect(Gray.fromBGRA(frame, W, H, W * 4)) == nil, "nothing is found in an empty picture")
 
+print("A dark window that touches one side")
+for side in 0..<4 {
+    darkSide = side
+    film(0, frame)
+    let g = Gray.fromBGRA(frame, W, H, W * 4)
+    var outline = unit   // this side lies on the outer edge of the frame
+    let (a, b) = (side, (side + 1) % 4)
+    switch side {
+    case 0: outline[a].y = -0.05; outline[b].y = -0.05
+    case 1: outline[a].x = 1.03; outline[b].x = 1.03
+    case 2: outline[a].y = 1.05; outline[b].y = 1.05
+    default: outline[a].x = -0.03; outline[b].x = -0.03
+    }
+    let start = Quad(p: outline.map(Homography.fit(unit, trueCorners(0).p)!.apply)).scaled(1 / sx, 1 / sy)
+    let e = bestScreen(g, [start])?.quad.scaled(sx, sy).maxDistance(trueCorners(0)) ?? .infinity
+    check(e < 5, "\(sideNames[side]): the screen is found inside the frame (\(px(e)))")
+}
+darkSide = nil
+
 print("Tracking and measuring a clip")
 let clip = UnsafeMutablePointer<UInt8>.allocate(capacity: W * H * 4 * frames)
 for t in 0..<frames { film(t, clip + t * W * H * 4) }
