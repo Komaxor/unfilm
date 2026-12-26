@@ -35,13 +35,24 @@ Open the file and drag Unfilm to Applications. You need macOS 13 or later. The a
 
 ### First start
 
-Unfilm is not registered with Apple, because that needs a paid developer account. macOS therefore blocks it the first time:
+The first time, macOS blocks the app with a message like **“Unfilm” Not Opened**. Unfilm is not registered with Apple, because that needs a paid developer account. To open it:
 
-1. Open Unfilm once and close the message.
-2. Go to System Settings, Privacy & Security, scroll down to Security and click **Open Anyway**. The button disappears about an hour after step 1.
-3. Confirm with your password. From then on Unfilm opens normally.
+1. Drag Unfilm to Applications, then open it from the Applications folder.
+2. Close the message with **Done**. If there is a **Move to Trash** button, do not click it.
+3. Open System Settings, click **Privacy & Security**, scroll down to Security and click **Open Anyway**. The button disappears about an hour after step 1.
+4. Confirm, and enter your password if your Mac asks for it.
 
-Apple describes the same steps [here](https://support.apple.com/guide/mac-help/mh40617/mac). Every download is built by GitHub from the code in this repository, and each [release](https://github.com/byambrus/unfilm/releases) links to its build log. If you prefer, build the app yourself:
+From then on Unfilm opens normally. Apple describes the same steps [here](https://support.apple.com/guide/mac-help/mh40617/mac).
+
+**Faster, with Terminal:** drag Unfilm to Applications, paste this line into Terminal and press Return. Then open Unfilm as usual.
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Unfilm.app
+```
+
+The line removes the “downloaded from the internet” mark from Unfilm, so macOS does not block it. Other apps are not affected.
+
+Every download is built by GitHub from the code in this repository, and each [release](https://github.com/byambrus/unfilm/releases) links to its build log. If you prefer, build the app yourself:
 
 ### Build it yourself
 
