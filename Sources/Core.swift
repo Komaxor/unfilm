@@ -295,9 +295,10 @@ func snap(_ g: Gray, _ q: Quad, R: Double, ref: Bezel? = nil, follow: Bool = fal
         if ts.count >= (ref == nil ? 10 : 5) {
             for u in stride(from: 0, to: ts.count / 2, by: 1) { for z in stride(from: ts.count - 1, to: ts.count / 2, by: ts.count < 20 ? -1 : -3) {
                 let k = (ss[z] - ss[u]) / (ts[z] - ts[u]), c = ss[u] - k * ts[u]
-                let r = ts.indices.filter { abs(ss[$0] - c - k * ts[$0]) < 1 }
+                func distance(_ j: Int) -> Double { ss[j] - c - k * ts[j] }
+                let r = ts.indices.filter { abs(distance($0)) < 1 }
                 if r.count > inl.count { inl = r }
-                if ref != nil, r.count > outer.count, !ts.indices.contains(where: { ss[$0] - c - k * ts[$0] >= 1 }) { outer = r }
+                if ref != nil, r.count > outer.count, !ts.indices.contains(where: { distance($0) >= 1 }) { outer = r }
             } }
         }
         let clear = inl.count >= 10 && Double(inl.count) > 0.4 * Double(visible)
@@ -480,7 +481,8 @@ func litBorder(_ g: Gray, _ q: Quad, _ i: Int, _ frame: Double, from: Double, to
             let e = Evidence(near: (v[$0 + 4] + v[$0 + 6]) / 2, out: (v[$0 - 6] + v[$0 - 8]) / 2)
             return e.isLit && 2 * abs(e.out - frame) < e.near - frame
         }) else { continue }
-        let steepest = (j...(j + 6)).max { v[$0 + 1] - v[$0 - 1] < v[$1 + 1] - v[$1 - 1] }!
+        func rise(_ x: Int) -> Double { v[x + 1] - v[x - 1] }
+        let steepest = (j...(j + 6)).max { rise($0) < rise($1) }!
         ends.append((t, from + Double(steepest) / 2 - 4))
     }
     // The frame is dark, so hardly anything lit may lie beyond the line. Few lit places leave the angle open;
