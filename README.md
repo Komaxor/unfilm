@@ -31,28 +31,38 @@ Unfilm is a free macOS app that turns a handheld video of a screen into a clean,
 
 **[Download Unfilm.dmg](https://github.com/byambrus/unfilm/releases/latest/download/Unfilm.dmg)**
 
-Open the file and drag Unfilm to Applications. You need macOS 13 or later. The app runs on Apple silicon and Intel Macs.
+You need macOS 13 or later. The app runs on Apple silicon and Intel Macs.
 
 ### First start
 
-The first time, macOS blocks the app with a message like **“Unfilm” Not Opened**. Unfilm is not registered with Apple, because that needs a paid developer account. To open it:
+Sorry, the first start takes a few more clicks than with other apps. To spare you these steps, I would have to pay Apple 99 USD every year for a developer account. Unfilm is free, and I have decided against paying for one. macOS therefore blocks Unfilm until you allow it. You only have to do this once:
 
-1. Drag Unfilm to Applications, then open it from the Applications folder.
-2. Close the message with **Done**. If there is a **Move to Trash** button, do not click it.
-3. Open System Settings, click **Privacy & Security**, scroll down to Security and click **Open Anyway**. The button disappears about an hour after step 1.
-4. Confirm, and enter your password if your Mac asks for it.
+1. **Open Unfilm.dmg** in your Downloads folder. A window opens.
+2. **Drag Unfilm onto Applications** in that window.
+3. **Open your Applications folder and double-click Unfilm.** macOS shows this message:
 
-From then on Unfilm opens normally. Apple describes the same steps [here](https://support.apple.com/guide/mac-help/mh40617/mac).
+   <img src="assets/blocked.png" width="242" alt="Message from macOS: “Unfilm” Not Opened. Apple could not verify “Unfilm” is free of malware that may harm your Mac or compromise your privacy. Button: Done.">
 
-**Faster, with Terminal:** drag Unfilm to Applications, paste this line into Terminal and press Return. Then open Unfilm as usual.
+4. **Click Done.** If you also see **Move to Trash**, do not click it, because it deletes the app.
+5. **Open System Settings** from the Apple menu in the top left corner and click **Privacy & Security** in the sidebar.
+6. **Scroll down to Security and click Open Anyway** next to the text about Unfilm. The button stays for about an hour. If it is gone, start again from step 3.
+7. **Confirm.** If macOS asks again, click **Open Anyway** or **Open**, and enter your Mac password.
+
+Unfilm opens. From now on, start it like any other app. The texts can differ slightly between macOS versions. Apple describes the same steps [here](https://support.apple.com/guide/mac-help/mh40617/mac).
+
+#### Faster, with Terminal
+
+After step 2, paste this line into the Terminal app and press Return. Then open Unfilm as usual and skip the other steps.
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Unfilm.app
 ```
 
-The line removes the “downloaded from the internet” mark from Unfilm, so macOS does not block it. Other apps are not affected.
+It removes the “downloaded from the internet” mark that makes macOS block Unfilm. Other apps are not affected.
 
-Every download is built by GitHub from the code in this repository, and each [release](https://github.com/byambrus/unfilm/releases) links to its build log. If you prefer, build the app yourself:
+#### Is it safe?
+
+You can check it yourself: the whole source code is in this repository, GitHub builds every download from it, and each [release](https://github.com/byambrus/unfilm/releases) links to its build log. If you prefer, build the app yourself:
 
 ### Build it yourself
 
